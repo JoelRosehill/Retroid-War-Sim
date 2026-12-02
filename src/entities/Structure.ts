@@ -72,9 +72,20 @@ export class Structure extends SimEntity {
   override get centreX(): number { return this.gx + this.fw / 2 - 0.5; }
   override get centreY(): number { return this.gy + this.fh / 2 - 0.5; }
   override get hitRadius(): number { return Math.max(this.fw, this.fh) * 0.5; }
+  override get aimFacing(): number { return this.turretFacing; }
+  override set aimFacing(value: number) { this.turretFacing = value; }
 
+  /**
+   * Can this building do its job right now?
+   *
+   * A fried one never can again. `disabledFor` is a timer and a building that
+   * has been switched off for three seconds comes back; `isFried` is permanent,
+   * so a barracks caught by a BLACKOUT pulse stops producing, a turret caught by
+   * one stops firing, and neither ever starts again — the only way that side
+   * gets the capability back is to lose the building and build another.
+   */
   get isOperational(): boolean {
-    return this.alive && this.buildProgress >= 1 && this.disabledFor <= 0;
+    return this.alive && this.buildProgress >= 1 && this.disabledFor <= 0 && !this.isFried;
   }
 
   asBuilding(): BuildingDef | null {
@@ -87,6 +98,7 @@ export class Structure extends SimEntity {
 
   override update(dt: number, world: World): void {
     this.age += dt;
+    this.lastHitAge += dt;
     if (this.disabledFor > 0) this.disabledFor -= dt;
 
     if (this.buildProgress < 1) {
@@ -195,9 +207,25 @@ export class Structure extends SimEntity {
     });
   }
 
+  /**
+   * Pixels of judder, applied by whatever is shaking this building.
+   *
+   * Written by `Overdrive` while a factory is running past its rating and
+   * decayed by the same code. It lives here rather than there because
+   * `syncView` owns this view's position and rewrites it every frame — an
+   * offset applied from outside would be erased before it was drawn.
+   *
+   * Rounded into the position, so a shaking building stays on the pixel grid
+   * the rest of the art is drawn on.
+   */
+  shakeX = 0;
+  shakeY = 0;
+
   override syncView(): void {
     const p = gridToScreen(this.gx, this.gy, this.groundElevation);
-    this.view.position.set(Math.round(p.x), Math.round(p.y));
+    this.view.position.set(
+      Math.round(p.x + this.shakeX), Math.round(p.y + this.shakeY),
+    );
     // Sort on the footprint's southern tip so units in front overlap correctly.
     this.depth = depthKey(this.gx + this.fw - 1, this.gy + this.fh - 1, Layer.Entity, -20);
 

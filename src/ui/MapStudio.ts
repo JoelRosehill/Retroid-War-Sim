@@ -47,12 +47,12 @@ const CSS = `
 .ms-btn {
   background: #16202a; color: #cfe0ee; border: 1px solid #2c3a48;
   padding: 8px 14px; font: 11px ui-monospace, Menlo, monospace;
-  letter-spacing: 1.5px; text-transform: uppercase; cursor: pointer;
+  letter-spacing: 1.5px; text-transform: uppercase;
 }
 .ms-btn:hover { background: #1e2b38; border-color: #3d5062; }
 .ms-btn.primary { background: #2a4260; border-color: #3f6ea8; color: #dbeaf8; }
 .ms-btn.primary:hover { background: #34527a; }
-.ms-btn:disabled { opacity: .4; cursor: default; }
+.ms-btn:disabled { opacity: .4; }
 .ms-brief {
   width: 100%; background: #070a0e; color: #cfe0ee; border: 1px solid #23303c;
   padding: 9px 10px; font: 12px ui-monospace, Menlo, monospace; outline: none;
@@ -82,7 +82,7 @@ export class MapStudio {
   /** Called when the overlay opens or closes, so the sim can pause. */
   onVisibilityChange: ((open: boolean) => void) | null = null;
 
-  constructor(initialBrief: string) {
+  constructor(initialBrief: string, private readonly mapTiles = 96) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -160,7 +160,7 @@ export class MapStudio {
   }
 
   private refreshPrompt(): void {
-    this.promptArea.value = buildMapPrompt({ brief: this.briefInput.value });
+    this.promptArea.value = buildMapPrompt({ brief: this.briefInput.value, mapTiles: this.mapTiles });
   }
 
   private async copyPrompt(): Promise<void> {

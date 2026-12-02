@@ -62,7 +62,7 @@ export const DEFENSES: readonly DefenseDef[] = [
   },
   {
     id: 'artilleryCannon', name: 'Artillery Cannon', kind: EntityKind.Defense, tier: 2,
-    cost: 1200, buildTime: 20, hp: 900, armor: ArmorClass.Structure, sight: 10,
+    cost: 1200, buildTime: 20, hp: 680, armor: ArmorClass.Structure, sight: 10,
     fw: 2, fh: 2, blocks: true,
     weapon: {
       name: 'Fortress Gun', damage: 260, damageType: DamageType.Explosive, cooldown: 7.5,
@@ -103,7 +103,7 @@ export const DEFENSES: readonly DefenseDef[] = [
   },
   {
     id: 'railgunTurret', name: 'Railgun Turret', kind: EntityKind.Defense, tier: 3,
-    cost: 1700, buildTime: 26, hp: 1050, armor: ArmorClass.Structure, sight: 16,
+    cost: 1700, buildTime: 26, hp: 720, armor: ArmorClass.Structure, sight: 16,
     fw: 2, fh: 2, blocks: true,
     weapon: {
       name: 'Railgun', damage: 420, damageType: DamageType.Energy, cooldown: 4.5,

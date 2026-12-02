@@ -18,14 +18,27 @@ export class SpatialHash<T extends { gx: number; gy: number; alive: boolean }> {
     for (let i = 0; i < this.cells.length; i++) this.cells[i] = [];
   }
 
+  /**
+   * Buckets holding anything, so a clear touches only those.
+   *
+   * Clearing every bucket was the single largest cost of a tick on a theatre
+   * map: 3,136 buckets per index, three indexes rebuilt every tick, and an army
+   * of eight hundred occupying a few hundred of them.
+   */
+  private readonly used: number[] = [];
+
   clear(): void {
-    for (let i = 0; i < this.cells.length; i++) this.cells[i].length = 0;
+    for (let i = 0; i < this.used.length; i++) this.cells[this.used[i]].length = 0;
+    this.used.length = 0;
   }
 
   insert(item: T): void {
     const cx = Math.min(this.cols - 1, Math.max(0, (item.gx / this.cellSize) | 0));
     const cy = Math.min(this.rows - 1, Math.max(0, (item.gy / this.cellSize) | 0));
-    this.cells[cy * this.cols + cx].push(item);
+    const index = cy * this.cols + cx;
+    const bucket = this.cells[index];
+    if (bucket.length === 0) this.used.push(index);
+    bucket.push(item);
   }
 
   rebuild(items: readonly T[]): void {

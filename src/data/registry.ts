@@ -1,5 +1,5 @@
 /**
- * Single lookup for all 60 entity definitions, plus the derived indices the
+ * Single lookup for every entity definition, plus the derived indices the
  * AI and production systems need. Built once at module load and frozen.
  */
 import { INFANTRY } from './infantry';
@@ -35,16 +35,31 @@ export function tryDefOf(id: string): EntityDef | undefined {
 
 export const DEF_IDS: readonly string[] = ALL_DEFS.map((d) => d.id);
 
-/** Which building can produce a given unit. Populated from `produces`. */
-const PRODUCER_OF = new Map<string, string>();
+/** Every building that can produce a given unit. Populated from `produces`. */
+const PRODUCERS_OF = new Map<string, string[]>();
 for (const def of BUILDINGS) {
   for (const unitId of def.produces ?? []) {
-    if (!PRODUCER_OF.has(unitId)) PRODUCER_OF.set(unitId, def.id);
+    const list = PRODUCERS_OF.get(unitId);
+    if (list) list.push(def.id);
+    else PRODUCERS_OF.set(unitId, [def.id]);
   }
 }
 
+/** The cheapest-to-reach producer, which is the first one declared. */
 export function producerOf(unitId: string): string | undefined {
-  return PRODUCER_OF.get(unitId);
+  return PRODUCERS_OF.get(unitId)?.[0];
+}
+
+/**
+ * All of them, in declaration order.
+ *
+ * Four units have two possible sources — a supply truck comes from a supply
+ * depot or a vehicle factory, a cruise missile from an airfield or a silo. Code
+ * that asks only for the first concludes a side cannot build supply trucks
+ * while it is standing next to a vehicle factory that could.
+ */
+export function producersOf(unitId: string): readonly string[] {
+  return PRODUCERS_OF.get(unitId) ?? [];
 }
 
 export const DEFS_BY_KIND: Readonly<Record<EntityKind, readonly EntityDef[]>> = {

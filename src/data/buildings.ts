@@ -5,7 +5,7 @@ import { Ramps } from '../render/Palette';
 export const BUILDINGS: readonly BuildingDef[] = [
   {
     id: 'commandCenter', name: 'Command Center', kind: EntityKind.Building, tier: 0,
-    cost: 2000, buildTime: 30, hp: 3600, armor: ArmorClass.Structure, sight: 14,
+    cost: 2000, buildTime: 30, hp: 1500, armor: ArmorClass.Structure, sight: 14,
     fw: 3, fh: 3, weapon: null,
     isHeadquarters: true, buildRadius: 22, unlocksTier: 0, incomeMultiplier: 1,
     produces: ['engineer'],
@@ -15,10 +15,13 @@ export const BUILDINGS: readonly BuildingDef[] = [
     },
   },
   {
-    id: 'barracks', name: 'Barracks', kind: EntityKind.Building, tier: 0,
-    cost: 500, buildTime: 12, hp: 1100, armor: ArmorClass.Structure, sight: 9,
+    id: 'barracks', name: 'Barracks', kind: EntityKind.Building, tier: 0, buildRadius: 8,
+    cost: 500, buildTime: 12, hp: 250, armor: ArmorClass.Structure, sight: 9,
     fw: 2, fh: 3, weapon: null,
-    produces: ['rifleman', 'scout', 'medic', 'engineer', 'heavyGunner', 'antiTank', 'flamethrower'],
+    // `sniper` and `heavyTank` were in both sides' compositions but in no
+    // building's produces list, so neither could ever be built — BRAVO asked
+    // for twelve heavy tanks a match and fielded none.
+    produces: ['rifleman', 'scout', 'medic', 'engineer', 'heavyGunner', 'antiTank', 'flamethrower', 'sniper'],
     visual: {
       fw: 2, fh: 3, height: 22, style: 'shed', body: Ramps.concrete, windows: true,
       ornaments: ['vent', 'lamp', 'flag'],
@@ -26,7 +29,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   },
   {
     id: 'sniperTower', name: 'Sniper Tower', kind: EntityKind.Building, tier: 1,
-    cost: 550, buildTime: 11, hp: 700, armor: ArmorClass.Structure, sight: 18,
+    cost: 550, buildTime: 11, hp: 620, armor: ArmorClass.Structure, sight: 18,
     fw: 1, fh: 1,
     weapon: {
       name: 'Overwatch Rifle', damage: 78, damageType: DamageType.Bullet, cooldown: 2.4,
@@ -36,8 +39,8 @@ export const BUILDINGS: readonly BuildingDef[] = [
     visual: { fw: 1, fh: 1, height: 44, style: 'tower', body: Ramps.concrete, ornaments: ['lamp'] },
   },
   {
-    id: 'researchStation', name: 'Research Station', kind: EntityKind.Building, tier: 1,
-    cost: 900, buildTime: 18, hp: 900, armor: ArmorClass.Structure, sight: 10,
+    id: 'researchStation', name: 'Research Station', kind: EntityKind.Building, tier: 1, buildRadius: 8,
+    cost: 900, buildTime: 18, hp: 240, armor: ArmorClass.Structure, sight: 10,
     fw: 2, fh: 2, weapon: null, unlocksTier: 2,
     visual: {
       fw: 2, fh: 2, height: 26, style: 'dome', body: Ramps.metal, windows: true,
@@ -45,8 +48,8 @@ export const BUILDINGS: readonly BuildingDef[] = [
     },
   },
   {
-    id: 'miningRig', name: 'Mining Rig', kind: EntityKind.Building, tier: 0,
-    cost: 650, buildTime: 14, hp: 800, armor: ArmorClass.Structure, sight: 8,
+    id: 'miningRig', name: 'Mining Rig', kind: EntityKind.Building, tier: 0, buildRadius: 8,
+    cost: 650, buildTime: 14, hp: 230, armor: ArmorClass.Structure, sight: 8,
     fw: 2, fh: 2, weapon: null, incomeMultiplier: 1,
     visual: { fw: 2, fh: 2, height: 16, style: 'derrick', body: Ramps.rust, ornaments: ['chimney'] },
   },
@@ -63,8 +66,8 @@ export const BUILDINGS: readonly BuildingDef[] = [
     visual: { fw: 1, fh: 1, height: 20, style: 'gate', body: Ramps.metal, accent: 0xe0b040 },
   },
   {
-    id: 'supplyDepot', name: 'Supply Depot', kind: EntityKind.Building, tier: 0,
-    cost: 420, buildTime: 9, hp: 850, armor: ArmorClass.Structure, sight: 8,
+    id: 'supplyDepot', name: 'Supply Depot', kind: EntityKind.Building, tier: 0, buildRadius: 8,
+    cost: 420, buildTime: 9, hp: 240, armor: ArmorClass.Structure, sight: 8,
     fw: 2, fh: 2, weapon: null, incomeMultiplier: 0.4,
     produces: ['supplyTruck'],
     visual: {
@@ -73,14 +76,14 @@ export const BUILDINGS: readonly BuildingDef[] = [
     },
   },
   {
-    id: 'radar', name: 'Radar', kind: EntityKind.Building, tier: 1,
-    cost: 700, buildTime: 14, hp: 620, armor: ArmorClass.Structure, sight: 34,
+    id: 'radar', name: 'Radar', kind: EntityKind.Building, tier: 1, buildRadius: 8,
+    cost: 700, buildTime: 14, hp: 220, armor: ArmorClass.Structure, sight: 34,
     fw: 2, fh: 2, weapon: null, grantsRadar: true,
     visual: { fw: 2, fh: 2, height: 20, style: 'block', body: Ramps.metal, ornaments: ['dish', 'antenna'] },
   },
   {
-    id: 'powerGenerator', name: 'Power Generator', kind: EntityKind.Building, tier: 0,
-    cost: 380, buildTime: 8, hp: 700, armor: ArmorClass.Structure, sight: 7,
+    id: 'powerGenerator', name: 'Power Generator', kind: EntityKind.Building, tier: 0, buildRadius: 8,
+    cost: 380, buildTime: 8, hp: 230, armor: ArmorClass.Structure, sight: 7,
     fw: 2, fh: 2, weapon: null, incomeMultiplier: 0.25,
     visual: {
       fw: 2, fh: 2, height: 22, style: 'block', body: Ramps.metal, windows: false,
@@ -88,32 +91,34 @@ export const BUILDINGS: readonly BuildingDef[] = [
     },
   },
   {
-    id: 'helipad', name: 'Helipad', kind: EntityKind.Building, tier: 2,
-    cost: 850, buildTime: 16, hp: 800, armor: ArmorClass.Structure, sight: 9,
+    id: 'helipad', name: 'Helipad', kind: EntityKind.Building, tier: 2, buildRadius: 8,
+    cost: 850, buildTime: 16, hp: 240, armor: ArmorClass.Structure, sight: 9,
     fw: 3, fh: 3, weapon: null,
     produces: ['scoutDrone', 'attackHelicopter', 'transportChopper', 'empDrone'],
+    rearmsAircraft: true,
     visual: { fw: 3, fh: 3, height: 8, style: 'pad', body: Ramps.concrete, ornaments: ['lamp', 'antenna'] },
   },
   {
-    id: 'vehicleFactory', name: 'Vehicle Factory', kind: EntityKind.Building, tier: 1,
-    cost: 1100, buildTime: 20, hp: 1600, armor: ArmorClass.Structure, sight: 9,
+    id: 'vehicleFactory', name: 'Vehicle Factory', kind: EntityKind.Building, tier: 1, buildRadius: 8,
+    cost: 1100, buildTime: 20, hp: 300, armor: ArmorClass.Structure, sight: 9,
     fw: 3, fh: 3, weapon: null,
-    produces: ['lightJeep', 'apc', 'lightTank', 'supplyTruck', 'engineerVehicle', 'radarMobile', 'artilleryTruck', 'hovercraft'],
+    produces: ['lightJeep', 'apc', 'lightTank', 'heavyTank', 'supplyTruck', 'engineerVehicle', 'radarMobile', 'artilleryTruck', 'hovercraft'],
     visual: {
       fw: 3, fh: 3, height: 26, style: 'hangar', body: Ramps.metal,
       ornaments: ['crane', 'vent', 'chimney'],
     },
   },
   {
-    id: 'airfield', name: 'Airfield', kind: EntityKind.Building, tier: 2,
-    cost: 1300, buildTime: 24, hp: 1300, armor: ArmorClass.Structure, sight: 11,
+    id: 'airfield', name: 'Airfield', kind: EntityKind.Building, tier: 2, buildRadius: 8,
+    cost: 1300, buildTime: 24, hp: 280, armor: ArmorClass.Structure, sight: 11,
     fw: 4, fh: 3, weapon: null,
     produces: ['fighterJet', 'interceptor', 'heavyBomber', 'gunship', 'cruiseMissile'],
+    rearmsAircraft: true,
     visual: { fw: 4, fh: 3, height: 12, style: 'pad', body: Ramps.concrete, ornaments: ['lamp', 'dish', 'flag'] },
   },
   {
-    id: 'techLab', name: 'Tech Lab', kind: EntityKind.Building, tier: 2,
-    cost: 1400, buildTime: 25, hp: 950, armor: ArmorClass.Structure, sight: 10,
+    id: 'techLab', name: 'Tech Lab', kind: EntityKind.Building, tier: 2, buildRadius: 8,
+    cost: 1400, buildTime: 25, hp: 250, armor: ArmorClass.Structure, sight: 10,
     fw: 2, fh: 2, weapon: null, unlocksTier: 3,
     produces: ['mechWalker', 'commando', 'droneOperator'],
     visual: {
@@ -122,8 +127,8 @@ export const BUILDINGS: readonly BuildingDef[] = [
     },
   },
   {
-    id: 'hospital', name: 'Hospital', kind: EntityKind.Building, tier: 1,
-    cost: 600, buildTime: 13, hp: 900, armor: ArmorClass.Structure, sight: 9,
+    id: 'hospital', name: 'Hospital', kind: EntityKind.Building, tier: 1, buildRadius: 8,
+    cost: 600, buildTime: 13, hp: 240, armor: ArmorClass.Structure, sight: 9,
     fw: 2, fh: 2, weapon: null, healRadius: 9, repairRate: 0,
     produces: ['medic'],
     visual: {
@@ -133,7 +138,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   },
   {
     id: 'bunker', name: 'Bunker', kind: EntityKind.Building, tier: 1,
-    cost: 400, buildTime: 8, hp: 1900, armor: ArmorClass.Structure, sight: 10,
+    cost: 400, buildTime: 8, hp: 700, armor: ArmorClass.Structure, sight: 10,
     fw: 2, fh: 2,
     weapon: {
       name: 'Embrasure Guns', damage: 14, damageType: DamageType.Bullet, cooldown: 0.65,
@@ -144,7 +149,7 @@ export const BUILDINGS: readonly BuildingDef[] = [
   },
   {
     id: 'antiAirBattery', name: 'Anti-Air Battery', kind: EntityKind.Building, tier: 1,
-    cost: 750, buildTime: 14, hp: 780, armor: ArmorClass.Structure, sight: 16,
+    cost: 750, buildTime: 14, hp: 620, armor: ArmorClass.Structure, sight: 16,
     fw: 2, fh: 2,
     weapon: {
       name: 'Flak Battery', damage: 42, damageType: DamageType.Explosive, cooldown: 0.75,
@@ -154,15 +159,15 @@ export const BUILDINGS: readonly BuildingDef[] = [
     visual: { fw: 2, fh: 2, height: 14, style: 'emplacement', body: Ramps.metal, ornaments: ['sandbags'] },
   },
   {
-    id: 'silo', name: 'Silo', kind: EntityKind.Building, tier: 2,
-    cost: 1600, buildTime: 28, hp: 1100, armor: ArmorClass.Structure, sight: 8,
+    id: 'silo', name: 'Silo', kind: EntityKind.Building, tier: 2, buildRadius: 8,
+    cost: 1600, buildTime: 28, hp: 260, armor: ArmorClass.Structure, sight: 8,
     fw: 2, fh: 2, weapon: null, grantsAbility: 'orbitalStrike',
-    produces: ['cruiseMissile', 'orbitalStrike'],
+    produces: ['cruiseMissile', 'orbitalRocket', 'orbitalStrike'],
     visual: { fw: 2, fh: 2, height: 40, style: 'silo', body: Ramps.metal, ornaments: ['vent', 'antenna'] },
   },
   {
-    id: 'repairBay', name: 'Repair Bay', kind: EntityKind.Building, tier: 1,
-    cost: 620, buildTime: 12, hp: 900, armor: ArmorClass.Structure, sight: 8,
+    id: 'repairBay', name: 'Repair Bay', kind: EntityKind.Building, tier: 1, buildRadius: 8,
+    cost: 620, buildTime: 12, hp: 240, armor: ArmorClass.Structure, sight: 8,
     fw: 3, fh: 2, weapon: null, repairRadius: 8, repairRate: 42,
     visual: {
       fw: 3, fh: 2, height: 16, style: 'hangar', body: Ramps.rust,
@@ -170,9 +175,29 @@ export const BUILDINGS: readonly BuildingDef[] = [
     },
   },
   {
-    id: 'commsHub', name: 'Communications Hub', kind: EntityKind.Building, tier: 2,
-    cost: 950, buildTime: 18, hp: 700, armor: ArmorClass.Structure, sight: 26,
+    id: 'commsHub', name: 'Communications Hub', kind: EntityKind.Building, tier: 2, buildRadius: 8,
+    cost: 950, buildTime: 18, hp: 230, armor: ArmorClass.Structure, sight: 26,
     fw: 2, fh: 2, weapon: null, grantsRadar: true, grantsAbility: 'airstrike',
     visual: { fw: 2, fh: 2, height: 18, style: 'mast', body: Ramps.metal, ornaments: ['dish', 'antenna'] },
+  },
+  /*
+   * Appended, not inserted: sprites are baked from one shared random stream in
+   * array order, so a def in the middle would repaint everything after it.
+   *
+   * A theatre's second, third and fourth place to fight from. Not a
+   * headquarters — losing one is a setback, not the war — but it projects a
+   * build radius like one, so a side can grow a real base around it.
+   * Seeded at match start on a theatre map; never on a small one. See
+   * `map/Theatre` and `Bootstrap.seedBases`.
+   */
+  {
+    id: 'regionalBase', name: 'Regional Base', kind: EntityKind.Building, tier: 0,
+    cost: 1400, buildTime: 26, hp: 1100, armor: ArmorClass.Structure, sight: 13,
+    fw: 3, fh: 3, weapon: null, buildRadius: 16, incomeMultiplier: 0.6,
+    produces: ['engineer'],
+    visual: {
+      fw: 3, fh: 3, height: 26, style: 'block', body: Ramps.concrete, windows: true,
+      ornaments: ['flag', 'antenna', 'vent'],
+    },
   },
 ];

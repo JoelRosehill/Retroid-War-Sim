@@ -19,14 +19,17 @@ like via a copy-paste prompt — see [Terrain generation](#terrain-generation).
 
 ```
 retroid-war-sim/
-├── index.html                     Boot overlay + canvas mount
-├── vite.config.ts                 Vite config
+├── index.html                     `/`      — clean feed: boot overlay + canvas
+├── admin/index.html               `/admin` — operator station, same match
+├── vite.config.ts                 Vite config (one build input per page)
 ├── tsconfig.json                  Strict TypeScript
 └── src/
-    ├── main.ts                    Entry point; query-string options
+    ├── entries/                   One module per page; each picks a ViewProfile
+    ├── boot.ts                    Shared start-up; query-string options
     ├── Game.ts                    App bootstrap, fixed-timestep loop, debug hook
     │
     ├── core/
+    │   ├── Views.ts               Presentation profiles: what each page draws
     │   ├── Config.ts              Tile metrics, sim rate, economy + camera tuning
     │   ├── RNG.ts                 Seeded mulberry32 + value-noise/fBm
     │   ├── MathUtils.ts           Clamp, damp, angle helpers, colour ops
@@ -47,15 +50,19 @@ retroid-war-sim/
     │       ├── terrain.ts         Tiles, cliffs, decals, scatter props
     │       ├── units.ts           Infantry poses; extruded iso hulls + aircraft
     │       ├── structures.ts      Extruded building boxes + per-style ornaments
-    │       └── effects.ts         Explosions, muzzle flashes, tracers, beams
+    │       ├── effects.ts         Explosions, muzzle flashes, tracers, beams
+    │       └── apocalypse.ts      Warhead, fireball, mushroom, shadows, anomalies
     │
     ├── map/
-    │   ├── BiomeTypes.ts          8 biomes: movement, cover, buildability
+    │   ├── BiomeTypes.ts          39 surfaces + 37 flora/landmark prop kinds
     │   ├── MapPlan.ts             The plan format models are asked to fill in
     │   ├── MapPrompt.ts           Builds the copy-paste prompt
     │   ├── PlanValidator.ts       Parses and repairs a pasted plan
     │   ├── PlanSource.ts          Stored plan, else procedural generator
-    │   ├── MapGenerator.ts        Expands a plan into the full-res grid
+    │   ├── MapGenerator.ts        Authored-plan and procedural map entry point
+    │   ├── NaturalTerrain.ts      Uplift, erosion, Priority-Flood and ecosystems
+    │   ├── StrategicTerrain.ts    Legacy symmetric terrain generator
+    │   ├── StrategicTerrainTypes.ts Profiles, routes and generation report
     │   └── GameMap.ts             Flat typed-array tile storage
     │
     ├── pathfinding/
@@ -87,7 +94,9 @@ retroid-war-sim/
     │   ├── TargetingSystem.ts     Threat-weighted acquisition
     │   ├── CombatSystem.ts        Hitscan/beam/ballistic, accuracy, splash
     │   ├── ProjectileSystem.ts    Pooled projectiles, parabolic + homing
-    │   └── ParticleSystem.ts      Pooled VFX
+    │   ├── ParticleSystem.ts      Pooled VFX
+    │   ├── WorldEnd.ts            The world-destruction timeline (one clock)
+    │   └── Wasteland.ts           Radial terrain conversion, dithered wavefront
     │
     ├── ai/
     │   ├── Profiles.ts            The two doctrines (data only)
@@ -95,6 +104,10 @@ retroid-war-sim/
     │
     └── ui/
         ├── HUD.ts                 Faction readouts, kill feed, clock
+        ├── WorldEndView.ts        The apocalypse in world space
+        ├── WorldEndOverlay.ts     Alert card, flash, fallout, NO RESULT card
+        ├── NuclearShadows.ts      Silhouettes burned in at the flash
+        ├── Anomalies.ts           What grows out of the dead ground
         └── MapStudio.ts           Copy-prompt / paste-json overlay
 ```
 
@@ -225,12 +238,53 @@ makes it self-satisfying and the agent never expands past its opening force.
 
 ## Terrain generation
 
-The map is generated in two stages. A **biome plan** (a coarse biome matrix plus
-ridge, river and prop directives) supplies large-scale intent; `MapGenerator`
-expands it into the full 96×96 grid with domain-warped biome borders, ridge
-elevation, carved rivers, scattered props and pre-existing battle damage, then
-guarantees the two spawns are connected by ground — carving a corridor if the
-plan didn't leave one.
+Procedural maps use `NaturalTerrain`: one of ten restricted regional profiles
+(boreal, rust, urban, ash, swamp, crystal, temperate, autumn, volcanic or salt)
+is chosen from the seed. Each profile has its own climate, cliff material,
+forest ecology, flora, prop density and neutral-landmark pool; it cannot pull
+assets from every environment at once.
+
+Topology comes before clutter and is never mirrored. Domain-warped continental
+relief is raised along several bent tectonic chains, cut by thermal and
+stream-power erosion, then drained with an edge-seeded Priority-Flood pass.
+Drainage accumulation decides where visible rivers form; real filled
+depressions become lakes; the complete invisible drainage graph still carves
+valleys, watersheds, wet ground and rain shadows. Height percentiles become
+strict Z-1/Z0/Z1/Z2 water, valley, terrace and mountain tiers, with ground-level
+shores and explicit paired ramps.
+
+Fairness is audited instead of achieved by copying half the map. Spawn pairs are
+selected from independent natural clearings by local buildable area, route
+distance and resource parity. A generation-only high-cost A* proves they connect
+and makes the smallest possible breach only when geology sealed the battlefield.
+Four neutral sites are then placed independently—relay dishes, overpass piers,
+refinery tanks and pipes, bunkers, geothermal vents, dropship wrecks, neutral
+turrets or city ruins—so landmarks no longer appear as reflected pairs.
+
+The living terrain now includes conifer, birch, old-growth and wet-forest
+ecologies plus alpine meadow, with oak, willow, cedar, alder, fern, fallen logs,
+heather and lily-pad assets alongside the original flora. All 39 terrain surface
+ids and 47 non-empty prop types are native-resolution pixel art. Eight authored
+tile variants, limited ramps, hard-edged low-frequency patches and nearest-
+neighbour scaling keep it retro rather than turning procedural detail into blur.
+Living-biome ramps use a restrained high-step colour lift, while tile lighting
+and patch edges select palette colours through 4×4 ordered dithering instead of
+alpha-blended gradients. Soil grain is drawn as sparse 2–3 pixel clusters, so a
+close camera exposes deliberate pixel art without making the survey view noisy.
+
+Ten smaller inhabited sites are rolled independently from the four guaranteed
+strategic landmarks: woodland shack, fishing camp, ranger cabin, hunting lodge,
+marsh stilt hut, farmstead, desert camp, ice-fishing hut, mountain shrine and
+scavenger post. A successful roll still has to satisfy local geography—shore,
+forest density, flat farmland, frozen water or nearby high ground—and sites keep
+clear of spawns, strategic routes and one another. They retain the native biome
+underfoot instead of arriving on a stamped generic pad.
+
+An authored Map Studio plan still follows the older plan-expansion branch:
+domain-warped biome borders, ridges, rivers and props, followed by its own final
+connectivity repair. Both branches produce the same `GameMap` representation,
+so rendering, movement, line of sight and the authoritative world do not need a
+special case.
 
 ### Map Studio — author a map with any AI
 
@@ -260,9 +314,10 @@ percentages, unrecognised biome letters, and overlapping spawns. Only two things
 are fatal: not being json at all, and having no biome matrix. Whatever it
 repairs, it tells you.
 
-The procedural generator produces the same plan structure, so the pipeline is
-identical whether a map was authored or generated — and the sim is fully
-playable having never opened Map Studio. The HUD says which is in use.
+The procedural seed still resolves through `PlanSource`, but `MapGenerator`
+routes it into the hydrology-first terrain branch; authored plans keep their exact
+matrix-driven branch. The sim is fully playable without opening Map Studio, and
+the HUD says which source is in use.
 
 ---
 
@@ -280,15 +335,236 @@ Query-string options, so a recording session is reproducible:
 
 ```
 ?seed=1234           fixed seed — same map, same match, every time
-?format=vertical     9:16 for shorts (also: landscape, square)
+?format=vertical     pin to a fixed capture frame — 9:16 for shorts
+                     (also: landscape, square)
 ?prompt=...          pre-fills the Map Studio brief
 ```
+
+`/`, `/view` and `/admin` fill their window: the picture is whatever shape the
+monitor, phone or projector is, edge to edge, with no letterbox. The HUD is
+anchored to the edges rather than laid out against a fixed frame, so the
+operator station reflows with the rest.
+
+`?format=` overrides that and pins a page to a capture resolution, which is
+what a recording wants — one known frame whatever it was framed on. `/live` is
+always 9:16 regardless, because its split screen only makes sense in portrait.
+
+The operator station fits a 4:3 screen. The HUD is laid out against the room it
+actually has rather than against a 1920-wide frame: the hotspot bar is sized to
+the gap *between* the two team panels, and the commentary and intent bands are
+sized to clear the minimap in the corner. Inside a team panel every line is
+trimmed to the panel in *pixels* rather than in characters — a character count
+is a proxy for width that only holds at one font size, and these lines are drawn
+at four. The doctrine line is written tight enough to keep all four values
+rather than lose the last one to an ellipsis. Verified clean from 1920x1080 down to
+800x600 and 1024x600, and in portrait at 768x1024. Below about 600px wide the
+two team panels can no longer sit side by side, which is a phone layout rather
+than a small-screen one and is not attempted.
 
 `window.__retroid` exposes the live simulation for composing shots:
 `lookAtBase(team, zoom)`, `spawn(id, team, gx, gy)`, `place(id, team, gx, gy)`,
 `setSpeed(n)`, `pause()`, `resume()`.
 
 ---
+
+## Desktop launcher
+
+`npm run desktop` drops a **Retroid War Sim** shortcut on the Windows desktop.
+Double-clicking it opens a console and starts *both* halves — the world server
+on 8080, which is the one simulation, and the page server on 5173 — then opens
+the sim in a Chromium app window with no tab strip and no omnibox. Both servers
+log into that console, and closing it stops both. Launching it a second time
+attaches to what is already running rather than racing a second server onto the
+port.
+
+Re-run `npm run desktop` after moving the repo to repoint the shortcut, or
+`... install-shortcut.ps1 -Remove` to take it off the desktop:
+
+```bash
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/desktop/install-shortcut.ps1 -Remove
+```
+
+The icon is drawn, not sourced: [tools/desktop/make-icon.mjs](tools/desktop/make-icon.mjs)
+authors the Golden Tank as character grids at 16x16 and 32x32 in the same ramps
+as [src/render/Palette.ts](src/render/Palette.ts), then bakes every shipped
+resolution as a whole-number multiple of one of them (16 -> 16/48,
+32 -> 32/64/96/128/256) so no entry is ever resampled into mush. It writes
+`public/favicon.ico`, which is also the browser tab icon for all four pages.
+`npm run icon -- --preview` drops a magnified contact sheet in `.art/` for
+checking the small sizes by eye.
+
+## Running it across machines
+
+The pages find the world server, the session service and the gift feed at
+`<the host you loaded the page from>:8080`, so opening the frontend at a LAN
+address — `http://192.168.1.50:5173/admin` — reaches a world server on that
+same machine with no configuration. Vite already listens on every interface,
+and the world server binds all of them too.
+
+When the world server is on a *different* machine from the page, name it:
+
+```
+?world=ws://192.168.1.50:8080/live/world
+?feed=http://192.168.1.50:8080/live/events
+?session=http://192.168.1.50:8080
+```
+
+A page that cannot reach a world falls back to running the match by itself.
+That fallback looks identical to success — same war, same map — except that
+every operator control wired to the world stops doing anything, gift tests
+included. So it says so: the boot line reads `no world server`, and the console
+names the exact address it tried. The gift panel reports the fate of each test
+gift rather than leaving a button that appears to do nothing.
+
+## One war, several windows
+
+**The world server is not optional.** Without it every page rolls its own seed
+and runs its own private match — the operator station and the broadcast show
+different battles, speeding one up does nothing to the others, and a gift on one
+is invisible everywhere else. That looks exactly like the pages having desynced
+from each other, and is really nothing being in charge. The desktop icon starts
+it; by hand it is two terminals:
+
+```bash
+npm run world      # the one simulation, on 8080
+```
+
+```bash
+npm run dev        # the pages, on 5173
+```
+
+A page with operator chrome says **STANDALONE** in the corner when it could not
+find a world, and every page logs the address it tried.
+
+The world server runs the only simulation. `/`, `/view`, `/admin` and `/live`
+are spectators on it: they build the terrain from the seed, draw the entity
+state that arrives over the socket, and step nothing themselves. Each page
+keeps its own camera — that is what "several windows" means — but the war,
+the clock, the speed and the replays are the world's.
+
+**Replays are the world's decision.** Every page used to rank its own cues off
+its own tape and cut on its own cooldown, so one battle produced a replay on
+`/live` and none on `/admin`, at moments no two pages agreed on. The server
+picks now and sends the cue; each page cuts the clip from the tape it already
+built out of the snapshots, so no footage crosses the wire.
+
+**The war holds still for a replay.** Between `replay` and `replayEnd` the
+server stops stepping and stops sending snapshots. Without that the war ran on
+for the fourteen seconds the audience spent looking at the past, and the return
+to live was a lurch forward — which, with the speed turned up on `/admin`, is
+what made replays look like time jumping backwards.
+
+`window.__retroid.replay()` asks the world for one on demand, so a replay can
+be watched on purpose instead of waiting for something to blow up. It lands on
+every page at once, exactly like one the war raised itself.
+
+## The end of the world
+
+The 25,999-coin NUKE gift does what its one-line description always claimed:
+*it ends the map.*
+
+For a long time it could not. `SimEntity.strikeFloor` exists to stop a one-shot
+munition taking a headquarters below a tenth of its health, so the most
+expensive gift in the game was the one the engine was written to defeat — and
+the reasoning was right, because a purchasable match-ender turns the broadcast
+into a credit-card contest.
+
+That argument rested on one assumption: that ending a match means somebody
+**wins** it. This event removes it. Both armies are annihilated, both bases go,
+and the match terminates as `no-result` — not a win, not a loss, and **not a
+tie**. Nothing is added to either side's record, because nothing about the war
+was settled. Money cannot buy a win here because there is no win on offer; it
+buys the apocalypse, which is a different product.
+
+So the floor takes one exemption, and it takes it in the safest possible way:
+`SimEntity.annihilate` does not go through `takeDamage` at all. There is no flag
+to set, no argument to pass and no clamp to bypass, so the guard is exactly as
+strong for cruise missiles and orbital fire as it was before. `nuke.mjs` asserts
+both halves of that.
+
+**Forty seconds, from one number.** The whole sequence — the emergency
+broadcast card, the eight-second descent, the flash, the shockwave, the mushroom
+cloud, the thirteen-second survey, the result card — is a pure function of
+*seconds since the launch was detected*. The server sends that one float and every page derives
+the identical frame from it (`WorldEnd.runFromWire`). A sequence that stepped
+its own clock on each client would drift, and a thirty-second set piece drifting
+is four different apocalypses. Six seconds of it destroy the world; the other
+thirty-two, plus the ten-second countdown played over the same wasteland, are
+for looking at what happened — the camera comes down out of the wide shot during
+the survey, because at full-map framing a nuclear shadow is one pixel.
+
+It runs on **wall-clock** seconds, not simulation seconds: the operator's speed
+switch multiplies the war, not the cinematic. At 10x a sim-timed sequence would
+be over in three seconds, and the one second of silence before impact would be a
+tenth of one.
+
+**Nothing survives it.** Every unit on both sides including the donor's own,
+every structure including both headquarters, every production queue, every
+running buff, and the TITAN monuments — which is the point of this tier sitting
+above TITAN in the ladder, since permanence is the only thing 7,000 coins buys
+that 1,000 does not. Distance from the epicentre decides the *order* things die
+in and how they die on screen; it never decides whether. When the ring passes
+the last corner, `World.auditAnnihilation` runs on the authoritative world and
+reports any clause that did not hold — the server logs `match N annihilated —
+nothing alive, N tiles converted, NO RESULT`, or shouts if it could not.
+
+**The map converts — all of it.** Every tile becomes wasteland in a radial wave
+that trails the shockwave by a quarter second, through five bands — vitrified
+glass, slag, ash, scorch, blight — plus two more for what was water, because a
+lake has to visibly have gone somewhere. Verified by count: the audit fails on a
+single unconverted tile and names any of the four map corners that were missed.
+Both the pages and the server run the conversion; the server draws none of it
+and converts anyway, because a map that is authoritative in every other respect
+cannot be the one thing that opts out of its own assertion. They are real biomes
+written into `GameMap`, not an overlay, so the existing chunk renderer repaints
+them with no special-casing.
+The wavefront is a two-to-three tile band where converted and unconverted tiles
+are interleaved by an ordered dither, using the same Bayer thresholds the sprites
+use for their soft edges — the map-scale gradient and the pixel-scale gradient
+are one idea at two scales. `wear` and `tracks` are deliberately left alone, so
+the routes both armies wore into the ground stay traceable across the glass.
+None of it changes any rule: no cover, no hazard, no movement penalty. There is
+nobody left for a rule to apply to.
+
+**Nuclear shadows** are the cheapest idea in it and the best. At the instant of
+the flash every unit and structure still standing leaves a flat black silhouette
+angled away from the epicentre, and it never moves again.
+
+Everything is authored as native pixel art at the game's own resolution:
+palette cycling instead of simulated fire, integer shears instead of rotation,
+ordered dithering instead of blur, and a chunky 12fps cadence against a game
+running at 60. See `render/sprites/apocalypse.ts` — the rules are in its header,
+and each one is there against a specific way a modern-looking effect would give
+itself away inside a retro tile game.
+
+**Accessibility.** The flash is the highest-risk half second in the product: it
+ramps in over 120ms and out over 380ms, peaks below full white, and happens
+exactly once — the probe counts the transitions. Nothing in the sequence
+oscillates faster than about 4Hz, including the corrupted tiles. Under
+`prefers-reduced-motion` the white-out becomes a desaturation with a contained
+bloom, the shockwave holds as a single outline, the cap stops churning and the
+survey camera holds still. The siren, the silence at 00:01, the late boom and
+the geiger clicks carry the whole sequence for anyone who cannot see it well.
+
+**Nothing lands on a dying map.** Once the lock is taken the gift queue is
+drained rather than paused: every gift is credited on screen by name and carried
+into the next world, where it is re-entered through the ordinary feed. A second
+NUKE is carried too — never fired, never swallowed. One apocalypse per match,
+and one is never started on a world less than 60 seconds old; that order is
+*held* and fires the moment the world is old enough.
+
+```bash
+node tools/headless/nuke.mjs
+```
+
+## Idling
+
+With no page connected the server stops. No ticks, no target ranking, and — the
+part that costs money — no advisor calls, because the request is counted down in
+`AIController.update` and an agent that is never updated never asks. The log
+says `nobody watching — idle`, and the first page to connect starts it again
+from exactly where it stopped. A finished match gets its full hold again when
+someone arrives, rather than whatever was left of it when the last viewer left.
 
 ## Scripts
 
@@ -297,7 +573,21 @@ npm run dev          # dev server
 npm run build        # typecheck, then production build
 npm run typecheck    # tsc --noEmit
 npm run preview      # serve the production build
+npm run sim          # play matches headlessly and report what happened
+npm run world        # the authoritative world server, on 8080
+npm run icon         # bake the app icon
+npm run desktop      # put a launcher on the Windows desktop
 ```
+
+`npm run sim` runs the real simulation in Node with the renderer stubbed out, so
+a 25-minute match takes a second or two instead of 25 minutes:
+
+```bash
+npm run sim -- --seeds 4471,88,1337 --minutes 25   # balance sweep
+npm run sim -- --seed 4471 --detail 1              # why a unit never appeared
+```
+
+See [tools/headless/README.md](tools/headless/README.md).
 
 The only runtime dependency is `pixi.js`. Everything else — the art, the map
 format, the AI — is in this repo.

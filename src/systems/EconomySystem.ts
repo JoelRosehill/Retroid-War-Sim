@@ -54,6 +54,23 @@ export class EconomySystem {
     return true;
   }
 
+  /**
+   * Write a ledger straight in, for a page replicating an authoritative world.
+   *
+   * There is no local income on such a page — no rig ever ticks, because no
+   * simulation runs — so the numbers the HUD, the console and the broadcast
+   * overlay read have to be the server's. They all read them from here, which is
+   * why this exists rather than a parallel path through every caller.
+   */
+  overwrite(team: TeamId, ledger: Omit<TeamLedger, never>): void {
+    const target = this.ledgers[team];
+    target.coins = ledger.coins;
+    target.income = ledger.income;
+    target.earned = ledger.earned;
+    target.spent = ledger.spent;
+    target.rigs = ledger.rigs;
+  }
+
   refund(team: TeamId, amount: number): void {
     const ledger = this.ledgers[team];
     ledger.coins += amount;
@@ -72,7 +89,13 @@ export class EconomySystem {
         if (!building?.incomeMultiplier) continue;
         if (building.id === 'miningRig') {
           rigs++;
-          if (rigs <= Economy.maxRigsCounted) multiplier += Economy.rigMultiplier;
+          if (rigs <= Economy.maxRigsCounted) {
+            const depletionAge = Math.max(0, structure.age - Economy.rigFullYieldSeconds);
+            const remaining = Math.max(
+              0, 1 - depletionAge / Economy.rigDepletionSeconds,
+            );
+            multiplier += Economy.rigMultiplier * remaining;
+          }
         } else {
           multiplier += building.incomeMultiplier * 0.35;
         }
@@ -87,7 +110,19 @@ export class EconomySystem {
       }
 
       ledger.rigs = rigs;
-      ledger.income = Economy.passiveDrip * multiplier + flatBonus;
+      // Towns, refineries and depots, on a theatre map. Zero on a small one.
+      flatBonus += this.world.siteIncome(team);
+      /*
+       * Total war doubles output, for both sides at once.
+       *
+       * A war that will not end is usually two economies each replacing losses
+       * exactly as fast as they take them. Doubling both breaks the balance in
+       * neither side's favour but makes every attack heavier than the defence it
+       * is walking into, which is what actually settles a front. It also pays for
+       * the heavy chassis the commanders start demanding at the same moment.
+       */
+      ledger.income = (Economy.passiveDrip * multiplier + flatBonus)
+        * this.world.outputScale;
 
       const gained = ledger.income * dt;
       ledger.coins += gained;

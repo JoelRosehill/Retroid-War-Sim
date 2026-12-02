@@ -1,0 +1,19 @@
+{
+  "voice": "en-US-GuyNeural",
+  "rate": "+14%",
+  "lines": {
+    "hook": "What your TikTok gift does in my war game",
+    "rose": "A rose gets you three volunteers.",
+    "perfume": "Perfume, ghost tanks that vanish.",
+    "corgi": "Corgi, your own golden tank.",
+    "amazing": "Twenty screaming shock troopers.",
+    "galaxy": "Galaxy, a Road Titan that rams them into the sky.",
+    "goldmine": "Goldmine, an EMP blackout.",
+    "carousel": "Carousel, a UFO beams them up.",
+    "sportscar": "Sports car, two laser colossi.",
+    "interstellar": "Interstellar, a capital ship.",
+    "trex": "And the T-Rex?",
+    "trex2": "It ends the map.",
+    "follow": "{need} more followers and I go live, then your gifts fight this war. Follow!"
+  }
+}
