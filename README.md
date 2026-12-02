@@ -1,4 +1,17 @@
-# Retroid War Sim
+<h1 align="center">Retroid War Sim</h1>
+
+<p align="center">
+  <em>Two AI commanders fight an autonomous war in a 2.5D isometric simulation.</em>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/language-typescript-3178c6?style=flat-square&labelColor=0a0a0a&logo=typescript&logoColor=white">
+  <img src="https://img.shields.io/badge/renderer-pixi.js-e72264?style=flat-square&labelColor=0a0a0a">
+  <img src="https://img.shields.io/badge/build-vite-646cff?style=flat-square&labelColor=0a0a0a&logo=vite&logoColor=white">
+  <img src="https://img.shields.io/badge/type-simulation-8a8a8a?style=flat-square&labelColor=0a0a0a">
+</p>
+
+---
 
 A 2.5D isometric RTS **simulation** — two AI agents fight an autonomous war on a
 procedurally generated map, rendered in early-2000s pixel art (SimCity 2000 /
