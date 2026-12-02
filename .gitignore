@@ -7,3 +7,16 @@ dist-ssr
 .DS_Store
 *.log
 .vite
+
+# Sprite previews from tools/art/preview-structure.mjs — scratch output.
+.art/
+
+# Rendered promo footage (tools/promo)
+tools/promo/out/
+
+# macOS AppleDouble metadata
+**/._*
+
+# Local AI tooling
+.claude/
+

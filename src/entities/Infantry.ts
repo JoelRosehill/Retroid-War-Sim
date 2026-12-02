@@ -25,7 +25,7 @@ export class InfantryUnit extends Unit {
   override get hitRadius(): number { return 0.28; }
 
   protected override updateMovement(dt: number, world: World): void {
-    const moving = this.followPath(dt, world, this.def.speed);
+    const moving = this.followPath(dt, world, this.travelSpeed);
 
     if (!moving) {
       this.vx = 0;

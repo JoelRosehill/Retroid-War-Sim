@@ -193,6 +193,38 @@ export class PixelCanvas {
     }
   }
 
+  /**
+   * Ordered dither, one colour, respecting what is already there.
+   *
+   * The difference from {@link dither} is the whole reason this exists: that one
+   * fills a rect with two colours and flattens whatever was underneath, which is
+   * right for a two-tone texture and useless for an *edge*. This paints a single
+   * colour where the Bayer threshold passes and leaves every other pixel alone,
+   * which is how a soft falloff is drawn without a soft pixel in it.
+   *
+   * Every gradient in the apocalypse sequence goes through here — the flash
+   * falloff, the fallout haze, the shockwave's trailing edge, the mushroom's
+   * translucent regions. A modern engine would blur those. Blurring is the one
+   * thing that would make the most expensive event in the game look like it came
+   * from a different product.
+   *
+   * @param ratio 0 paints nothing, 1 paints everything.
+   * @param matrix 4 for Bayer 4x4, 8 for Bayer 8x8. Eight for large areas where
+   *   a four-step ramp would band visibly.
+   */
+  ditherFill(
+    x: number, y: number, w: number, h: number,
+    color: number, ratio: number, alpha = 255, matrix: 4 | 8 = 4,
+  ): void {
+    for (let dy = 0; dy < h; dy++) {
+      for (let dx = 0; dx < w; dx++) {
+        const px = x + dx;
+        const py = y + dy;
+        if (ratio > bayer(px, py, matrix)) this.px(px, py, color, alpha);
+      }
+    }
+  }
+
   /** Trace a 1px outline around every opaque pixel that borders transparency. */
   outline(color: number, alpha = 255): void {
     const w = this.width, h = this.height;
@@ -275,4 +307,52 @@ export class PixelCanvas {
     });
     return new Texture({ source });
   }
+}
+
+/*
+ * Bayer thresholds, 4x4 and 8x8.
+ *
+ * Generated rather than typed out, because the recursive definition is the
+ * whole of it: an n x n matrix is four copies of the n/2 matrix at four
+ * offsets. A transcribed table is four opportunities to make a typo that shows
+ * up as one wrong pixel in a gradient, at which point nobody finds it.
+ *
+ * Exported because the terrain conversion needs the same thresholds the art
+ * does: the wavefront's interleave band decides *which tiles* have flipped
+ * using exactly the pattern the sprites use to decide which pixels are lit, so
+ * the map-scale dither and the sprite-scale dither are visibly the same idea at
+ * two scales. See `Wasteland`.
+ */
+function buildBayer(order: number): number[] {
+  if (order === 1) return [0];
+  const half = buildBayer(order >> 1);
+  const halfSide = order >> 1;
+  const out = new Array<number>(order * order);
+  for (let y = 0; y < halfSide; y++) {
+    for (let x = 0; x < halfSide; x++) {
+      const v = half[y * halfSide + x] * 4;
+      out[y * order + x] = v;
+      out[y * order + x + halfSide] = v + 2;
+      out[(y + halfSide) * order + x] = v + 3;
+      out[(y + halfSide) * order + x + halfSide] = v + 1;
+    }
+  }
+  return out;
+}
+
+const BAYER_4 = buildBayer(4);
+const BAYER_8 = buildBayer(8);
+
+/**
+ * The ordered-dither threshold at a coordinate, in (0, 1).
+ *
+ * Half a step is added so the result is never exactly 0: a ratio of 0 must
+ * paint nothing at all, and a threshold of exactly zero would leave one pixel
+ * in sixteen lit across an area that is supposed to be empty.
+ */
+export function bayer(x: number, y: number, matrix: 4 | 8 = 4): number {
+  if (matrix === 8) {
+    return (BAYER_8[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
+  }
+  return (BAYER_4[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
 }

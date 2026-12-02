@@ -99,7 +99,7 @@ export class AStar {
    */
   search(
     sx: number, sy: number, gx: number, gy: number,
-    moveClass: MoveClass, maxExpansions = 6000,
+    moveClass: MoveClass, maxExpansions = 6000, throughTeam = -1,
   ): PathResult {
     const grid = this.grid;
     const size = grid.size;
@@ -109,8 +109,8 @@ export class AStar {
     }
 
     // Slide the goal to the nearest reachable tile rather than failing outright.
-    if (!grid.passable(gx, gy, moveClass)) {
-      const alt = grid.nearestPassable(gx, gy, moveClass);
+    if (!grid.passable(gx, gy, moveClass, throughTeam)) {
+      const alt = grid.nearestPassable(gx, gy, moveClass, 12, throughTeam);
       if (!alt) return { waypoints: new Int32Array(0), found: false, expanded: 0 };
       gx = alt.x; gy = alt.y;
     }
@@ -148,19 +148,14 @@ export class AStar {
         const [dx, dy, base] = NEIGHBOURS[n];
         const nx = cx + dx;
         const ny = cy + dy;
-        if (!grid.passable(nx, ny, moveClass)) continue;
-
-        // No corner cutting: a diagonal needs both orthogonal neighbours open.
-        if (dx !== 0 && dy !== 0) {
-          if (!grid.passable(cx + dx, cy, moveClass)) continue;
-          if (!grid.passable(cx, cy + dy, moveClass)) continue;
-        }
+        // Passability, corner cutting and cliffs, in one shared predicate — so
+        // the reachability flood that labels landmasses cannot come to a
+        // different conclusion about the same step than the search does.
+        if (!grid.stepAllowed(cx, cy, nx, ny, moveClass, throughTeam)) continue;
 
         const nIdx = ny * size + nx;
         const climb = grid.elevationPenalty(current, nIdx);
-        if (!Number.isFinite(climb)) continue;
-
-        const tentative = currentG + base * grid.cost(nx, ny, moveClass) + climb;
+        const tentative = currentG + base * grid.cost(nx, ny, moveClass, throughTeam) + climb;
 
         const fresh = this.stamp[nIdx] !== gen;
         if (fresh) {
@@ -191,26 +186,38 @@ export class AStar {
     }
     chain.reverse();
     chain.shift(); // drop the start tile
-
-    // Collapse runs that share a direction — fewer waypoints, smoother steering.
-    const size = this.grid.size;
-    const simplified: number[] = [];
-    let lastDx = 0, lastDy = 0;
-    for (let i = 0; i < chain.length; i++) {
-      const prev = i === 0 ? -1 : chain[i - 1];
-      if (prev === -1) { simplified.push(chain[i]); continue; }
-      const dx = Math.sign((chain[i] % size) - (prev % size));
-      const dy = Math.sign(((chain[i] / size) | 0) - ((prev / size) | 0));
-      if (dx === lastDx && dy === lastDy && simplified.length > 0) {
-        simplified[simplified.length - 1] = chain[i];
-      } else {
-        simplified.push(chain[i]);
-      }
-      lastDx = dx; lastDy = dy;
-    }
-
-    return Int32Array.from(simplified);
+    return simplifyChain(chain, this.grid.size);
   }
+}
+
+/**
+ * Collapse runs that share a direction — fewer waypoints, smoother steering.
+ *
+ * Shared with `RegionGraph`, whose routes arrive as a chain of tiles too. A
+ * step there may be longer than one tile (a straightened stretch); it is kept
+ * as its own waypoint, since only unit steps can be told to share a heading.
+ */
+export function simplifyChain(chain: readonly number[], size: number): Int32Array {
+  const simplified: number[] = [];
+  let lastDx = 0, lastDy = 0;
+  let lastUnit = false;
+  for (let i = 0; i < chain.length; i++) {
+    const prev = i === 0 ? -1 : chain[i - 1];
+    if (prev === -1) { simplified.push(chain[i]); continue; }
+    const rawDx = (chain[i] % size) - (prev % size);
+    const rawDy = ((chain[i] / size) | 0) - ((prev / size) | 0);
+    const unit = Math.abs(rawDx) <= 1 && Math.abs(rawDy) <= 1;
+    const dx = Math.sign(rawDx);
+    const dy = Math.sign(rawDy);
+    if (unit && lastUnit && dx === lastDx && dy === lastDy && simplified.length > 0) {
+      simplified[simplified.length - 1] = chain[i];
+    } else {
+      simplified.push(chain[i]);
+    }
+    lastDx = dx; lastDy = dy;
+    lastUnit = unit;
+  }
+  return Int32Array.from(simplified);
 }
 
 /** Octile distance — the admissible heuristic for 8-way movement. */

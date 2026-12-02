@@ -1,69 +1,270 @@
 /**
- * Autonomous camera director.
+ * The camera transform.
  *
- * Combat events deposit "heat" onto a coarse grid. Every frame the director
- * finds the hottest cluster, aims at its centre of mass, and zooms to frame the
- * cluster's spread. When a new engagement decisively outweighs the current one
- * it cuts rather than pans, which reads far better in a recorded clip than a
- * camera that drifts endlessly between two fights.
- *
- * With no combat anywhere it falls back to a slow drift over the centre of mass
- * of all living units, so the shot is never static.
+ * This used to be the director as well — it owned a heat grid, scanned it for
+ * the hottest cell, and decided where to look. Those are now separate concerns:
+ * `EngagementTracker` owns the heat and turns it into named engagements, and
+ * `SpectatorDirector` decides which one to frame. What is left here is purely
+ * mechanical — smooth toward a target, shake on impact, write the transform —
+ * which is what lets the director be swapped for manual control, a team lock or
+ * a follow-cam without any of them reimplementing easing.
  */
 import type { Container } from 'pixi.js';
-import { CameraCfg, HALF_W, HALF_H, MAP_SIZE } from '../core/Config';
-import { clamp, damp, dist2, lerp } from '../core/MathUtils';
-import { gridToScreen } from './Iso';
+import {
+  CameraCfg, ELEV_STEP, HALF_H, HALF_W, MAP_SIZE, TILE_H, TILE_W,
+} from '../core/Config';
+import { clamp, damp, dist2 } from '../core/MathUtils';
+import { gridToScreen, mapScreenBounds, screenToGrid } from './Iso';
 import type { RNG } from '../core/RNG';
 
-const HEAT_CELL = 6;
-
-interface Cluster {
-  gx: number;
-  gy: number;
-  heat: number;
-  spread: number;
+export interface CameraSnapshot {
+  focusX: number;
+  focusY: number;
+  focusElevation: number;
+  zoom: number;
+  targetX: number;
+  targetY: number;
+  targetElevation: number;
+  targetZoom: number;
 }
+
+/** Below this the pixel art stops being readable, however much map would fit. */
+const MIN_READABLE_ZOOM = 0.22;
 
 export class CinematicCamera {
   /** Current camera focus in grid space. */
   focusX = MAP_SIZE / 2;
   focusY = MAP_SIZE / 2;
+  /** Elevation of the thing being framed, in the same units as `gridToScreen`. */
+  focusElevation = 0;
   zoom = 1;
 
   private targetX = MAP_SIZE / 2;
   private targetY = MAP_SIZE / 2;
+  private targetElevation = 0;
   private targetZoom = 1;
-
-  private readonly heat: Float32Array;
-  private readonly cols: number;
-  private readonly rows: number;
 
   private shake = 0;
   private shakeX = 0;
   private shakeY = 0;
-  private cutTimer = 0;
-  private driftPhase = 0;
 
   private viewWidth = 1280;
   private viewHeight = 720;
 
-  constructor(private readonly rng: RNG, mapSize = MAP_SIZE) {
-    this.cols = Math.ceil(mapSize / HEAT_CELL);
-    this.rows = Math.ceil(mapSize / HEAT_CELL);
-    this.heat = new Float32Array(this.cols * this.rows);
-  }
+  /**
+   * The configured zoom floor is tuned for a 16:9 frame. In a tall frame the
+   * width term dominates and a fixed floor pins every wide shot to exactly
+   * minZoom, so the effective floor is derived from the viewport instead.
+   */
+  private minZoom: number = CameraCfg.minZoom;
+  /** World size, once known, so the camera can refuse to frame off-map void. */
+  private mapSize = 0;
+
+  constructor(private readonly rng: RNG) {}
 
   resize(width: number, height: number): void {
     this.viewWidth = width;
     this.viewHeight = height;
+    this.recomputeZoomFloor();
   }
 
-  /** Called by combat systems whenever something violent happens. */
-  reportAction(gx: number, gy: number, weight = 1): void {
-    const cx = clamp((gx / HEAT_CELL) | 0, 0, this.cols - 1);
-    const cy = clamp((gy / HEAT_CELL) | 0, 0, this.rows - 1);
-    this.heat[cy * this.cols + cx] += weight;
+  /**
+   * Tell the camera how large the world is.
+   *
+   * A 9:16 viewport is very tall relative to isometric content: at the wide end
+   * of the zoom range the frame is taller than the entire map, and a recording
+   * ends up with bands of off-map black top and bottom. Knowing the map size
+   * lets the zoom floor rise until terrain covers the frame.
+   */
+  setMapSize(mapSize: number): void {
+    this.mapSize = mapSize;
+    this.recomputeZoomFloor();
+  }
+
+  /**
+   * How far out the camera may pull.
+   *
+   * Two independent limits, and the floor is whichever bites harder:
+   *
+   *  · the map must still cover the frame, or a wide shot records off-map void
+   *  · sprites must stay legible, or a "whole battlefield" view is grey mush
+   *
+   * A fixed 0.55 floor conflated the two. On a 208-tile map the terrain covers
+   * the frame at 0.16, so pinning at 0.55 made it impossible to pull back and
+   * take in a large battlefield at all. The director never requests anything
+   * wider than `maxSpanTiles` anyway, so this only widens what manual zoom can
+   * reach.
+   */
+  private recomputeZoomFloor(): number {
+    let floor = MIN_READABLE_ZOOM;
+
+    if (this.mapSize > 0) {
+      const coverW = this.viewWidth / (this.mapSize * TILE_W);
+      const coverH = this.viewHeight / (this.mapSize * TILE_H);
+      floor = Math.max(floor, coverW, coverH);
+    } else {
+      floor = Math.min(CameraCfg.minZoom, this.viewWidth / (this.maxSpanTiles * TILE_W));
+    }
+
+    this.minZoom = floor;
+    return floor;
+  }
+
+  /**
+   * Keep the framed area inside the map without snapping the focus.
+   *
+   * clampToMap moves focus straight onto the clamped target, which is correct
+   * for a mouse drag and wrong for the director — it would discard the easing
+   * that makes an automatic shot look composed rather than teleported.
+   */
+  containWithinMap(mapSize: number): void {
+    const bounds = mapScreenBounds(mapSize);
+    const halfW = this.viewWidth / (2 * this.targetZoom);
+    const halfH = this.viewHeight / (2 * this.targetZoom);
+    const target = gridToScreen(this.targetX, this.targetY, this.targetElevation);
+
+    const minX = bounds.minX + halfW;
+    const maxX = bounds.maxX - halfW;
+    const minY = bounds.minY + halfH - HALF_H;
+    const maxY = bounds.maxY - halfH - HALF_H;
+    const sx = minX <= maxX ? clamp(target.x, minX, maxX) : (bounds.minX + bounds.maxX) * 0.5;
+    const sy = minY <= maxY ? clamp(target.y, minY, maxY) : (bounds.minY + bounds.maxY) * 0.5 - HALF_H;
+
+    // `screenToGrid` is the ground-plane inverse. Put the elevation shift back
+    // before inverting or containment quietly turns a sky target into a nearby
+    // patch of ground — exactly the capital-ship follow bug this field fixes.
+    const grid = screenToGrid(sx, sy + this.targetElevation * ELEV_STEP);
+    this.targetX = grid.gx;
+    this.targetY = grid.gy;
+  }
+
+  // --- Framing ---------------------------------------------------------------
+
+  /**
+   * Widest span the director should try to frame in this format. Isometric
+   * content is wide and short — a span of `s` tiles covers `s * TILE_W`
+   * horizontally but only `s * TILE_H` vertically — so a 9:16 frame runs out of
+   * width long before height and is better served by tighter shots.
+   */
+  get maxSpanTiles(): number {
+    return this.viewHeight > this.viewWidth
+      ? CameraCfg.maxSpanTilesTall
+      : CameraCfg.maxSpanTiles;
+  }
+
+  /** Zoom that fits `spanTiles` of grid in frame, honouring both axes. */
+  zoomForSpan(spanTiles: number): number {
+    const span = Math.max(1, spanTiles);
+    return this.clampZoom(Math.min(
+      this.viewWidth / (span * TILE_W),
+      this.viewHeight / (span * TILE_H),
+    ));
+  }
+
+  clampZoom(value: number): number {
+    return clamp(value, this.minZoom, CameraCfg.maxZoom);
+  }
+
+  // --- Aiming ----------------------------------------------------------------
+
+  /** Ease toward a new subject. */
+  setTarget(
+    gx: number, gy: number, zoom = this.targetZoom, elevation = 0,
+  ): void {
+    this.targetX = gx;
+    this.targetY = gy;
+    this.targetElevation = elevation;
+    this.targetZoom = this.clampZoom(zoom);
+  }
+
+  /** Jump the focus without easing, then continue toward the same subject. */
+  cut(gx: number, gy: number, zoom = this.targetZoom, elevation = 0): void {
+    this.setTarget(gx, gy, zoom, elevation);
+    this.focusX = gx;
+    this.focusY = gy;
+    this.focusElevation = elevation;
+  }
+
+  /** Place the camera outright, target included. Used at match start. */
+  snapTo(gx: number, gy: number, zoom = this.zoom, elevation = 0): void {
+    this.focusX = this.targetX = gx;
+    this.focusY = this.targetY = gy;
+    this.focusElevation = this.targetElevation = elevation;
+    this.zoom = this.targetZoom = this.clampZoom(zoom);
+  }
+
+  /** Nudge the focus directly, for manual panning. */
+  pan(dx: number, dy: number): void {
+    this.targetX += dx;
+    this.targetY += dy;
+    this.focusX += dx;
+    this.focusY += dy;
+  }
+
+  /** Stop easing toward the previous directed shot. */
+  freeze(): void {
+    this.targetX = this.focusX;
+    this.targetY = this.focusY;
+    this.targetElevation = this.focusElevation;
+    this.targetZoom = this.zoom;
+  }
+
+  /** Change zoom without changing the current aim point. */
+  setZoom(zoom: number): void {
+    this.targetZoom = this.clampZoom(zoom);
+  }
+
+  /**
+   * Keep the framed viewport inside the projected map diamond.
+   *
+   * Clamping X/Y independently in grid space is subtly wrong for isometric
+   * projection: a legal grid-space corner can still put a triangular wedge of
+   * void on screen. Clamp the camera centre in projected pixels, then invert it
+   * back to grid space for the regular transform path.
+   */
+  clampToMap(mapSize: number): void {
+    const bounds = mapScreenBounds(mapSize);
+    const halfW = this.viewWidth / (2 * this.targetZoom);
+    const halfH = this.viewHeight / (2 * this.targetZoom);
+    const target = gridToScreen(this.targetX, this.targetY, this.targetElevation);
+
+    const minX = bounds.minX + halfW;
+    const maxX = bounds.maxX - halfW;
+    const minY = bounds.minY + halfH - HALF_H;
+    const maxY = bounds.maxY - halfH - HALF_H;
+    const sx = minX <= maxX ? clamp(target.x, minX, maxX) : (bounds.minX + bounds.maxX) * 0.5;
+    const sy = minY <= maxY ? clamp(target.y, minY, maxY) : (bounds.minY + bounds.maxY) * 0.5 - HALF_H;
+    const grid = screenToGrid(sx, sy + this.targetElevation * ELEV_STEP);
+    this.targetX = grid.gx;
+    this.targetY = grid.gy;
+
+    // Manual movement should feel direct, while zoom retains its normal ease.
+    this.focusX = this.targetX;
+    this.focusY = this.targetY;
+  }
+
+  snapshot(): CameraSnapshot {
+    return {
+      focusX: this.focusX,
+      focusY: this.focusY,
+      focusElevation: this.focusElevation,
+      zoom: this.zoom,
+      targetX: this.targetX,
+      targetY: this.targetY,
+      targetElevation: this.targetElevation,
+      targetZoom: this.targetZoom,
+    };
+  }
+
+  restore(snapshot: CameraSnapshot): void {
+    this.focusX = snapshot.focusX;
+    this.focusY = snapshot.focusY;
+    this.focusElevation = snapshot.focusElevation ?? 0;
+    this.zoom = this.clampZoom(snapshot.zoom);
+    this.targetX = snapshot.targetX;
+    this.targetY = snapshot.targetY;
+    this.targetElevation = snapshot.targetElevation ?? 0;
+    this.targetZoom = this.clampZoom(snapshot.targetZoom);
   }
 
   /** Screen shake, scaled by distance so far-off explosions don't rattle the frame. */
@@ -73,44 +274,14 @@ export class CinematicCamera {
     this.shake = Math.min(CameraCfg.maxShake, this.shake + magnitude * falloff);
   }
 
-  /**
-   * @param unitCentroid Fallback focus when nothing is fighting.
-   */
-  update(dt: number, unitCentroid: { gx: number; gy: number; count: number } | null): void {
-    const decay = Math.exp(-CameraCfg.heatDecay * dt);
-    let total = 0;
-    for (let i = 0; i < this.heat.length; i++) {
-      this.heat[i] *= decay;
-      if (this.heat[i] < 0.01) this.heat[i] = 0;
-      total += this.heat[i];
-    }
+  // --- Per-frame -------------------------------------------------------------
 
-    this.cutTimer -= dt;
-    const cluster = total > 0.5 ? this.findHottestCluster() : null;
-
-    if (cluster) {
-      const far = dist2(cluster.gx, cluster.gy, this.targetX, this.targetY) > 24 * 24;
-      if (far && this.cutTimer <= 0) {
-        // Hard cut to the new engagement.
-        this.focusX = cluster.gx;
-        this.focusY = cluster.gy;
-        this.cutTimer = CameraCfg.cutCooldown;
-      }
-      this.targetX = cluster.gx;
-      this.targetY = cluster.gy;
-
-      // Frame the cluster: tight on a duel, wide on a pitched battle.
-      const desiredTiles = clamp(cluster.spread * 2.6 + 9, 10, 46);
-      this.targetZoom = clamp(this.viewWidth / (desiredTiles * HALF_W * 2), CameraCfg.minZoom, CameraCfg.maxZoom);
-    } else if (unitCentroid && unitCentroid.count > 0) {
-      this.driftPhase += dt * 0.16;
-      this.targetX = unitCentroid.gx + Math.cos(this.driftPhase) * 8;
-      this.targetY = unitCentroid.gy + Math.sin(this.driftPhase * 0.8) * 8;
-      this.targetZoom = clamp(this.viewWidth / (34 * HALF_W * 2), CameraCfg.minZoom, CameraCfg.maxZoom);
-    }
-
+  update(dt: number): void {
     this.focusX = damp(this.focusX, this.targetX, CameraCfg.panLerp, dt);
     this.focusY = damp(this.focusY, this.targetY, CameraCfg.panLerp, dt);
+    this.focusElevation = damp(
+      this.focusElevation, this.targetElevation, CameraCfg.panLerp, dt,
+    );
     this.zoom = damp(this.zoom, this.targetZoom, CameraCfg.zoomLerp, dt);
 
     if (this.shake > 0.01) {
@@ -124,55 +295,9 @@ export class CinematicCamera {
     }
   }
 
-  /**
-   * Weighted centroid of the hottest heat cell and its neighbours, plus the
-   * spread of contributing cells so the zoom can frame the whole engagement.
-   */
-  private findHottestCluster(): Cluster | null {
-    let bestIdx = -1;
-    let bestHeat = 0;
-    for (let i = 0; i < this.heat.length; i++) {
-      if (this.heat[i] > bestHeat) { bestHeat = this.heat[i]; bestIdx = i; }
-    }
-    if (bestIdx < 0) return null;
-
-    const bx = bestIdx % this.cols;
-    const by = (bestIdx / this.cols) | 0;
-
-    let sumW = 0, sumX = 0, sumY = 0;
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const x = bx + dx, y = by + dy;
-        if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) continue;
-        const w = this.heat[y * this.cols + x];
-        if (w <= 0) continue;
-        sumW += w;
-        sumX += (x + 0.5) * HEAT_CELL * w;
-        sumY += (y + 0.5) * HEAT_CELL * w;
-      }
-    }
-    if (sumW <= 0) return null;
-
-    const cx = sumX / sumW;
-    const cy = sumY / sumW;
-
-    let variance = 0;
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const x = bx + dx, y = by + dy;
-        if (x < 0 || y < 0 || x >= this.cols || y >= this.rows) continue;
-        const w = this.heat[y * this.cols + x];
-        if (w <= 0) continue;
-        variance += w * dist2((x + 0.5) * HEAT_CELL, (y + 0.5) * HEAT_CELL, cx, cy);
-      }
-    }
-
-    return { gx: cx, gy: cy, heat: sumW, spread: Math.sqrt(variance / sumW) };
-  }
-
   /** Write the current transform onto the world container. */
   applyTo(world: Container): void {
-    const focus = gridToScreen(this.focusX, this.focusY, 0);
+    const focus = gridToScreen(this.focusX, this.focusY, this.focusElevation);
     world.scale.set(this.zoom);
     world.position.set(
       Math.round(this.viewWidth * 0.5 - focus.x * this.zoom + this.shakeX),
@@ -184,7 +309,9 @@ export class CinematicCamera {
   visibleGridBounds(pad = 4): { x0: number; y0: number; x1: number; y1: number } {
     const halfTilesX = this.viewWidth / (2 * HALF_W * this.zoom);
     const halfTilesY = this.viewHeight / (2 * HALF_H * this.zoom);
-    const reach = halfTilesX + halfTilesY + pad;
+    // Inverting an isometric viewport combines the two projected half-spans;
+    // each contributes half its value in grid coordinates.
+    const reach = (halfTilesX + halfTilesY) * 0.5 + pad;
     return {
       x0: this.focusX - reach,
       y0: this.focusY - reach,
@@ -193,22 +320,11 @@ export class CinematicCamera {
     };
   }
 
-  /** Immediately place the camera without easing (used at match start). */
-  snapTo(gx: number, gy: number, zoom = 1): void {
-    this.focusX = this.targetX = gx;
-    this.focusY = this.targetY = gy;
-    this.zoom = this.targetZoom = clamp(zoom, CameraCfg.minZoom, CameraCfg.maxZoom);
-  }
-
-  /** 0-1 intensity of the current engagement, for HUD flourishes. */
-  get intensity(): number {
-    let total = 0;
-    for (let i = 0; i < this.heat.length; i++) total += this.heat[i];
-    return clamp(total / 60, 0, 1);
-  }
-
-  /** Blend factor helper for HUD elements that should fade during hard cuts. */
-  get cutProgress(): number {
-    return clamp(lerp(1, 0, this.cutTimer / CameraCfg.cutCooldown), 0, 1);
+  /** Where the camera is heading, for the director's own bookkeeping. */
+  get target(): { gx: number; gy: number; elevation: number; zoom: number } {
+    return {
+      gx: this.targetX, gy: this.targetY,
+      elevation: this.targetElevation, zoom: this.targetZoom,
+    };
   }
 }

@@ -8,10 +8,17 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "sim": "node tools/headless/run.mjs",
+    "world": "node tools/live/world-server.mjs --port 8080",
+    "tiktok": "python tools/live/tiktok_bridge.py",
+    "tiktok:install": "python -m pip install -r tools/live/requirements.txt",
+    "icon": "node tools/desktop/make-icon.mjs",
+    "desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/desktop/install-shortcut.ps1"
   },
   "dependencies": {
-    "pixi.js": "^8.6.6"
+    "pixi.js": "^8.6.6",
+    "ws": "^8.21.3"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

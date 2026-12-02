@@ -234,11 +234,78 @@ function drawStyleOrnament(
       break;
     }
     case 'silo': {
-      const rx = Math.round((roof[1].x - roof[3].x) * 0.3);
-      px.fillEllipse(c.x, c.y - 2, rx, Math.round(rx * 0.5), step(Ramps.metal, 3));
-      px.fillEllipse(c.x, c.y - 4, Math.round(rx * 0.6), Math.round(rx * 0.3), step(Ramps.metal, 4));
-      px.line(c.x - rx, c.y, c.x - rx, c.y + visual.height, step(Ramps.rust, 2));
-      px.line(c.x + rx, c.y, c.x + rx, c.y + visual.height, step(Ramps.rust, 2));
+      /*
+       * A hardened launch cell, lit from the north-west like everything else.
+       *
+       * Two rules do most of the work here. Everything is sized from the roof's
+       * own half-extents, so nothing can hang off the corner of the building —
+       * the first version pinned the blast door at a fixed pixel offset and left
+       * a grey lid floating in the air past the roof line. And every ring is
+       * drawn as a pair, one step lighter on the lit side and one darker on the
+       * shaded side, because a flat ellipse reads as a painted circle while an
+       * offset pair reads as a hole.
+       */
+      const halfW = (roof[1].x - roof[3].x) / 2;
+      const halfH = (roof[2].y - roof[0].y) / 2;
+      const rx = Math.max(5, Math.round(halfW * 0.58));
+      const ry = Math.max(3, Math.round(halfH * 0.58));
+
+      // Collar: a raised concrete lip. Shadow first, then the lit face on top
+      // and slightly north-west of it, which is what gives it thickness.
+      px.fillEllipse(c.x, c.y + 2, rx, ry, step(Ramps.concrete, 0));
+      px.fillEllipse(c.x, c.y, rx, ry, step(Ramps.concrete, 2));
+      px.fillEllipse(c.x - 1, c.y - 1, rx - 1, ry - 1, step(Ramps.concrete, 4));
+      px.fillEllipse(c.x, c.y, rx - 2, ry - 1, step(Ramps.concrete, 2));
+
+      // Hazard pips, on the collar rather than beyond it.
+      for (let i = 0; i < 12; i += 2) {
+        const a = (i / 12) * Math.PI * 2;
+        px.fillEllipse(
+          Math.round(c.x + Math.cos(a) * (rx - 1)),
+          Math.round(c.y + Math.sin(a) * (ry - 0.5)),
+          1, 1, 0xe8b23a,
+        );
+      }
+
+      /*
+       * The tube. Graded rather than filled flat: the far wall catches a little
+       * light, the near wall is black, and the eye reads the difference as depth
+       * far more readily than it reads any amount of outline.
+       */
+      const cellX = Math.max(3, rx - 4);
+      const cellY = Math.max(2, ry - 3);
+      px.fillEllipse(c.x, c.y, cellX, cellY, step(Ramps.metal, 2));
+      px.fillEllipse(c.x, c.y + 1, cellX - 1, Math.max(1, cellY - 1), step(Ramps.metal, 0));
+      px.fillEllipse(c.x, c.y + 2, Math.max(2, cellX - 2), Math.max(1, cellY - 1), 0x0a0d12);
+
+      // The missile, sitting in the tube: a lit flank, a shaded flank and a
+      // white glint on the cap, which is all a nose cone needs at this size.
+      const noseX = Math.max(2, Math.round(cellX * 0.3));
+      const noseY = Math.max(2, Math.round(cellY * 0.66));
+      // Sat in the open half of the cell, clear of the door, or the two shapes
+      // overlap into one unreadable blob.
+      const noseAt = c.x + Math.round(cellX * 0.34);
+      px.fillEllipse(noseAt + 1, c.y, noseX, noseY, step(Ramps.metal, 1));
+      px.fillEllipse(noseAt, c.y - 1, noseX - 1, noseY - 1, step(Ramps.metal, 3));
+      px.fillEllipse(noseAt - 1, c.y - 1, Math.max(1, noseX - 2), Math.max(1, noseY - 2),
+        step(Ramps.metal, 4));
+      px.fillEllipse(noseAt - 1, c.y - 2, 1, 1, 0xf2e6c8);
+
+      /*
+       * The blast door, slid back over the rim. Drawn as a slab — a dark
+       * underside with the lit plate offset a pixel above it — so it reads as
+       * something with thickness lying across the hole, not as a second dome.
+       */
+      const lidX = Math.max(3, Math.round(cellX * 0.6));
+      const lidY = Math.max(2, Math.round(cellY * 0.86));
+      const lidAt = c.x - Math.round(cellX * 0.9);
+      px.fillEllipse(lidAt, c.y + 1, lidX, lidY, step(Ramps.metal, 0));
+      px.fillEllipse(lidAt, c.y - 1, lidX, lidY, step(Ramps.metal, 3));
+      px.fillEllipse(lidAt - 1, c.y - 2, Math.max(1, lidX - 2), Math.max(1, lidY - 1),
+        step(Ramps.metal, 4));
+      // Rails it slides on, which is the detail that explains the shape.
+      px.line(lidAt, c.y + lidY + 1, c.x, c.y + ry - 1, step(Ramps.metal, 1));
+      px.line(lidAt, c.y - lidY - 1, c.x, c.y - ry + 1, step(Ramps.metal, 1));
       break;
     }
     case 'derrick': {
@@ -383,7 +450,16 @@ function drawRoofOrnament(px: PixelCanvas, kind: string, c: Vec2, team: Ramp, rn
   }
 }
 
-/** Small ground-level marker used for mines and tripwires. */
+/**
+ * Small ground-level marker used for mines and tripwires.
+ *
+ * Concealed from the enemy AI, but not from the audience. A dirt-coloured
+ * pressure plate in a field of dirt-coloured craters is invisible at playing
+ * zoom, so troops appeared to die to nothing at all — "invisible enemies",
+ * which is a fair description of a minefield you cannot see. The plate keeps
+ * its buried look and gains a small owner-coloured prong and a highlight, so a
+ * viewer can read the ground as dangerous without it looking like a building.
+ */
 export function drawMine(color: number, rng: RNG): PixelCanvas {
   const px = new PixelCanvas(18, 14);
   // Freshly turned soil ring, then the pressure plate barely proud of it.
@@ -391,6 +467,12 @@ export function drawMine(color: number, rng: RNG): PixelCanvas {
   px.speckle(2, 5, 14, 8, step(Ramps.dirt, 3), 0.16, () => rng.next(), 140);
   px.fillEllipse(9, 8, 3, 2, step(Ramps.metal, 1), 220);
   px.fillEllipse(9, 7, 2, 1, step(Ramps.metal, 3), 220);
+
+  // The tell: a lit prong standing off the plate, in the owner's colour.
+  px.fillRect(9, 4, 1, 3, color, 235);
+  px.px(9, 3, Colors.sparkHot, 220);
+  px.px(8, 7, color, 180);
+  px.px(10, 7, color, 180);
   px.px(9, 7, color);
   return px;
 }

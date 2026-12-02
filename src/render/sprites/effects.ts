@@ -219,6 +219,27 @@ export function drawEmpFrames(size: number, frames: number): PixelCanvas[] {
   return out;
 }
 
+/**
+ * A gathering mote: a four-pointed glint with a hot core.
+ *
+ * Drawn white and faded outward rather than coloured, because everything using
+ * it arrives tinted — a tint multiplied over an already-coloured sprite is
+ * neither colour.
+ *
+ * Five pixels across because that is the smallest thing that still reads as a
+ * *shape* once it is moving. The one-pixel `dot` was tried first and measured:
+ * at the scale these travel it is a stray pixel, and eighteen stray pixels
+ * spiralling into a point is not an effect anybody sees.
+ */
+export function drawSpark(): PixelCanvas {
+  const px = new PixelCanvas(5, 5);
+  px.px(2, 2, 0xffffff, 255);
+  for (const [x, y] of [[1, 2], [3, 2], [2, 1], [2, 3]]) px.px(x, y, 0xffffff, 215);
+  for (const [x, y] of [[0, 2], [4, 2], [2, 0], [2, 4]]) px.px(x, y, 0xffffff, 115);
+  for (const [x, y] of [[1, 1], [3, 1], [1, 3], [3, 3]]) px.px(x, y, 0xffffff, 95);
+  return px;
+}
+
 /** 1x1 white pixel, tinted and scaled for bars, rings and flat quads. */
 export function drawDot(): PixelCanvas {
   const px = new PixelCanvas(1, 1);

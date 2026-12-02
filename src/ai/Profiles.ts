@@ -25,28 +25,28 @@ export interface CompositionEntry {
 }
 
 export interface AIProfile {
-  readonly name: string;
-  readonly doctrine: string;
+  name: string;
+  doctrine: string;
 
   /** Evaluated top to bottom; the first affordable, legal step is built. */
-  readonly buildOrder: readonly BuildStep[];
-  readonly composition: readonly CompositionEntry[];
+  buildOrder: BuildStep[];
+  composition: CompositionEntry[];
 
   /** Static defences, placed on the side of the base facing the enemy. */
-  readonly defenses: readonly BuildStep[];
+  defenses: BuildStep[];
 
   /** Army size needed before the first attack wave commits. */
-  readonly attackThreshold: number;
+  attackThreshold: number;
   /** Each successive wave demands this many more units. */
-  readonly waveGrowth: number;
+  waveGrowth: number;
   /** Share of the army held back to guard the base. */
-  readonly defenseRatio: number;
+  defenseRatio: number;
   /** Coins kept in reserve rather than spent on units. */
-  readonly reserve: number;
+  reserve: number;
   /** 0-1; higher means attacking further from home and retreating less. */
-  readonly aggression: number;
+  aggression: number;
   /** Seconds between attack waves at minimum. */
-  readonly waveCooldown: number;
+  waveCooldown: number;
 }
 
 export const ALPHA_PROFILE: AIProfile = {
@@ -83,6 +83,16 @@ export const ALPHA_PROFILE: AIProfile = {
     { id: 'attackHelicopter', weight: 0.06, cap: 8 },
     { id: 'heavyTank', weight: 0.02, cap: 5 },
     { id: 'commando', weight: 0.02, cap: 3 },
+    // Fast, cheap and wheeled — the doctrine's own description, and until now
+    // none of it was ever built. Every id below had art, stats and a research
+    // unlock but appeared in no composition, so it could not be produced at
+    // all: thirty unit types existed and nineteen could reach the field.
+    { id: 'hovercraft', weight: 0.05, cap: 6 },
+    { id: 'flamethrower', weight: 0.04, cap: 6 },
+    { id: 'scoutDrone', weight: 0.03, cap: 4 },
+    { id: 'fighterJet', weight: 0.03, cap: 4 },
+    { id: 'supplyTruck', weight: 0.02, cap: 2 },
+    { id: 'transportChopper', weight: 0.02, cap: 2 },
   ],
   defenses: [
     { id: 'mgTurret', max: 4 },
@@ -110,9 +120,13 @@ export const BRAVO_PROFILE: AIProfile = {
     { id: 'researchStation', max: 1 },
     { id: 'vehicleFactory', max: 1, after: { id: 'researchStation', count: 1 } },
     { id: 'miningRig', max: 6 },
+    { id: 'barracks', max: 2 },
     { id: 'antiAirBattery', max: 2 },
     { id: 'radar', max: 1 },
     { id: 'techLab', max: 1, after: { id: 'researchStation', count: 1 } },
+    // A single factory with a five-deep queue cannot field an armoured
+    // doctrine; the heavy half of this profile needs somewhere to be built.
+    { id: 'vehicleFactory', max: 2, after: { id: 'techLab', count: 1 } },
     { id: 'repairBay', max: 1 },
     { id: 'miningRig', max: 9 },
     { id: 'airfield', max: 1, after: { id: 'techLab', count: 1 } },
@@ -135,6 +149,15 @@ export const BRAVO_PROFILE: AIProfile = {
     { id: 'gunship', weight: 0.05, cap: 3 },
     { id: 'mechWalker', weight: 0.04, cap: 3 },
     { id: 'cruiseMissile', weight: 0.03, cap: 2 },
+    // The escalation half of "fortify and escalate": sensors and support that
+    // suit a side which banks money, and one genuine finisher. The orbital
+    // strike is capped at one and costs 1800 on purpose — it is what a stalled
+    // late game is broken open with, not a unit this side fields in numbers.
+    { id: 'droneOperator', weight: 0.04, cap: 5 },
+    { id: 'empDrone', weight: 0.03, cap: 3 },
+    { id: 'radarMobile', weight: 0.02, cap: 2 },
+    { id: 'supplyTruck', weight: 0.02, cap: 2 },
+    { id: 'orbitalStrike', weight: 0.01, cap: 1 },
   ],
   defenses: [
     { id: 'mgTurret', max: 6 },
@@ -147,9 +170,12 @@ export const BRAVO_PROFILE: AIProfile = {
     { id: 'artilleryCannon', max: 2 },
     { id: 'railgunTurret', max: 2 },
   ],
-  attackThreshold: 16,
-  waveGrowth: 4,
-  defenseRatio: 0.42,
+  // Was 16 / 0.42, which made this doctrine structurally incapable of taking
+  // the initiative: it massed until the threshold outran what it could field
+  // and then sat behind its walls for the rest of the match.
+  attackThreshold: 11,
+  waveGrowth: 3,
+  defenseRatio: 0.32,
   reserve: 700,
   aggression: 0.45,
   waveCooldown: 42,
